@@ -178,10 +178,10 @@ class TestNoProject:
     def test_no_hint_file(self, tmp_path: Path) -> None:
         error = no_project(find_project(tmp_path), "it says why")
 
-        assert str(error) == (
-            f"no alai.toml found in {tmp_path} or any directory above it: it says why\n\n"
-            + "hint: create an alai.toml, which can be empty, in the project's root directory, or add a [tool.alai] "
-            + "table to its pyproject.toml"
+        assert str(error) == f"no alai.toml found in {tmp_path} or any directory above it: it says why"
+        assert error.hints == (
+            "create an alai.toml, which can be empty, in the project's root directory, or add a [tool.alai] table to "
+            + "its pyproject.toml",
         )
 
     def test_galaxy_yml(self, tmp_path: Path) -> None:
@@ -189,8 +189,8 @@ class TestNoProject:
 
         error = no_project(find_project(tmp_path / "col"), "it says why")
 
-        assert str(error).endswith(
-            f"hint: {tmp_path}/col has a galaxy.yml. To make it a collection project, create an empty alai.toml there"
+        assert error.hints == (
+            f"{tmp_path}/col has a galaxy.yml. To make it a collection project, create an empty alai.toml there",
         )
 
     def test_ansible_cfg(self, tmp_path: Path) -> None:
@@ -198,8 +198,8 @@ class TestNoProject:
 
         error = no_project(find_project(tmp_path / "repo"), "it says why")
 
-        assert str(error).endswith(
-            f"hint: {tmp_path}/repo has an ansible.cfg. If it's the project's root, create an empty alai.toml there"
+        assert error.hints == (
+            f"{tmp_path}/repo has an ansible.cfg. If it's the project's root, create an empty alai.toml there",
         )
 
     def test_home_shortened(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,8 +208,8 @@ class TestNoProject:
 
         error = no_project(find_project(tmp_path / "my repo"), "it says why")
 
-        assert str(error).endswith(
-            "hint: ~/my repo has a galaxy.yml. To make it a collection project, create an empty alai.toml there"
+        assert error.hints == (
+            "~/my repo has a galaxy.yml. To make it a collection project, create an empty alai.toml there",
         )
 
 
@@ -408,6 +408,9 @@ class TestValidation:
             ('collections-dir = "x"', "unknown setting 'collections-dir', did you mean 'project.collections_dir'"),
             ('"project.collections_dir" = "x"', "'project.collections_dir' is a quoted key, not a table"),
             ('project = "x"', r"'project' must be a table \(\[project\]\)"),
+            ('[project]\npython = "x"', r"'project.python' must be a table \(\[project.python\]\)"),
+            ('[project.python]\nvenvs = "x"', "unknown setting 'project.python.venvs', did you mean 'project.pyt"),
+            ("[project.python]\nvenv = true", "'project.python.venv' must be a non-empty string"),
             ('zzz = "x"', "unknown setting 'zzz'$"),
             ("cache_dir = 1", "'cache_dir' must be a non-empty string"),
             ('cache_dir = ""', "'cache_dir' must be a non-empty string"),
@@ -525,6 +528,37 @@ class TestPaths:
         assert load(tmp_path, environ).cache_dir == str(tmp_path / "abs")
 
 
+class TestPythonVenv:
+    def test_default(self, tmp_path: Path, environ: dict[str, str]) -> None:
+        assert load(tmp_path, environ).python_venv == "auto"
+
+    @pytest.mark.parametrize("value", ["auto", "active", "none"])
+    def test_keywords(self, tmp_path: Path, environ: dict[str, str], value: str) -> None:
+        write_file(tmp_path / "alai.toml", f'[project.python]\nvenv = "{value}"\n')
+
+        assert load(tmp_path, environ).python_venv == value
+
+    def test_file_path_relative_to_the_file(self, tmp_path: Path, environ: dict[str, str]) -> None:
+        write_file(tmp_path / "alai.toml", '[project.python]\nvenv = "./none"\n')
+        (tmp_path / "sub").mkdir()
+
+        assert load(tmp_path / "sub", environ).python_venv == str(tmp_path / "none")
+
+    def test_in_pyproject(self, tmp_path: Path, environ: dict[str, str]) -> None:
+        write_file(tmp_path / "pyproject.toml", '[tool.alai.project.python]\nvenv = "../envs/x"\n')
+
+        assert load(tmp_path, environ).python_venv == str(tmp_path.parent / "envs" / "x")
+
+    def test_env_and_flag_relative_to_cwd(self, tmp_path: Path, environ: dict[str, str]) -> None:
+        write_file(tmp_path / "alai.toml", '[project.python]\nvenv = "none"\n')
+        cwd = tmp_path / "sub"
+        cwd.mkdir()
+        environ["ALAI_PYTHON_VENV"] = "env-venv"
+
+        assert load(cwd, environ).python_venv == str(cwd / "env-venv")
+        assert load(cwd, environ, Overrides(python_venv="active")).python_venv == "active"
+
+
 class TestIndexes:
     def test_order_and_merge(self, tmp_path: Path, home: Path, environ: dict[str, str]) -> None:
         write_file(
@@ -638,6 +672,7 @@ def test_sources_and_overridden(tmp_path: Path, home: Path, environ: dict[str, s
         "link_mode": "--link-mode",
         "offline": "default",
         "python_index": "default",
+        "python_venv": "default",
     }
     assert settings.overridden == {
         "link_mode": (

@@ -545,7 +545,7 @@ def read_lock(path: str) -> Lock | None:
     try:
         return parse_lock(read_toml(path), path)
     except Error as e:
-        raise LockError(str(e)) from e
+        raise LockError(str(e), hint=e.hints) from e
 
 
 def parse_lock(table: _c.Mapping[str, object], path: str) -> Lock:

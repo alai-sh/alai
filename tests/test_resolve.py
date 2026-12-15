@@ -466,9 +466,9 @@ class TestCandidates:
         assert message.startswith(
             "no solution found when resolving collections:\n  Because there are no versions of a.a"
         )
-        hints = message.split("\n\n", 1)[1].splitlines()
-        assert hints[0] == "hint: a.a: 1 versions in index 'alai' need a newer alai"
-        assert hints[1].startswith("hint: a.a: skipped 1 unreadable lines in index 'alai', the first at ")
+        hints = e.value.hints
+        assert hints[0] == "a.a: 1 versions in index 'alai' need a newer alai"
+        assert hints[1].startswith("a.a: skipped 1 unreadable lines in index 'alai', the first at ")
         assert len(hints) == 2
 
 

@@ -181,6 +181,21 @@ class TestDownloadErrors:
         with pytest.raises(ArtifactError, match=rf"can't download ns\.coll 1\.0\.0: {tmp_path}: Is a directory$"):
             _ = get(cache, Artifact("ns.coll", Version("1.0.0"), url=url, cksum="0" * 64, size=1))
 
+    def test_keeps_the_download_hint(
+        self, tmp_path: Path, cache: ArtifactCache, fetcher: Fetcher, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def download(url: str, *_: object, **__: object) -> tuple[str, int]:
+            raise _fetch.FetchError(f"{url}: TLS error", hint="trust the CA")
+
+        monkeypatch.setattr(fetcher, "download", download)
+
+        with pytest.raises(ArtifactError) as e:
+            _ = get(cache, Artifact("ns.coll", Version("1.0.0"), url="https://x/a.tar.gz", cksum="0" * 64, size=1))
+        assert (str(e.value), e.value.hints) == (
+            "can't download ns.coll 1.0.0: https://x/a.tar.gz: TLS error",
+            ("trust the CA",),
+        )
+
     @pytest.mark.parametrize(
         ("status", "message"),
         [(404, r"not found \(HTTP 404\)"), (410, r"not found \(HTTP 410\)"), (403, "HTTP 403 Forbidden")],

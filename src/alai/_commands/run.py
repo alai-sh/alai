@@ -1,7 +1,8 @@
 # Copyright: (c) 2026, Jordan Borean (@jborean93) <jborean93@gmail.com>
 # MIT License (see LICENSE or https://opensource.org/licenses/MIT)
 
-"""``alai run``: sync the project, as ``uv run`` does, then replace alai with a command that sees only its collections."""
+"""``alai run``: sync the project, as ``uv run`` does, then replace alai with a command that sees only its collections,
+in the project's Python virtual environment."""
 
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
         description="Lock and install what alai.lock lists as alai sync does, then run COMMAND with Ansible loading "
         + "collections from the project's collections directory and nowhere else. Collections there that alai.lock "
         + "doesn't list are kept with a warning. --inexact keeps them without the warning, and --exact removes them. "
+        + "COMMAND runs in the project's .venv when there is one, or the virtual environment --python-venv sets. "
         + "Everything after COMMAND is passed to it.",
         formatter_class=HelpFormatter,
     )
@@ -52,7 +54,7 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
     add_upgrade_args(parser, groups=True)
     add_reinstall_args(parser)
     add_global_args(parser, suppress=True)
-    add_settings_args(parser, "resolve", "install")
+    add_settings_args(parser, "resolve", "install", "run")
     parser.add_argument("command", metavar="COMMAND", help="the command to run, found on PATH")
     parser.add_argument("args", metavar="ARG", nargs=argparse.REMAINDER, help="the command's arguments")
     parser.set_defaults(parser=parser, handler=run)
@@ -67,9 +69,11 @@ def run(args: argparse.Namespace) -> int:
     from .._environ import ansible_environment, warn_unlisted
     from .._project import load_project
     from .._sync import sync_project
+    from .._venv import activate, check_environment, find_venv
 
     settings = settings_from_args(args)
     raw, manifest = load_project(settings, "alai run points Ansible at the collections it lists")
+    venv = find_venv(settings, os.environ)
     if not args.no_sync:
         project, groups = selected_groups(args, manifest.groups)
         wanted = sync_project(
@@ -88,14 +92,19 @@ def run(args: argparse.Namespace) -> int:
         if wanted is None:
             return EXIT_STALE
         if not args.exact and not args.inexact:
-            warn_unlisted(settings, wanted, "alai run --exact or alai sync removes them")
+            warn_unlisted(settings, wanted, "alai run --exact or alai sync")
 
     command: str = args.command
-    environ = {**os.environ, **ansible_environment(settings, manifest)}
+    environ = dict(os.environ)
+    if venv is not None:
+        environ = activate(venv, environ, active_chosen=settings.python_venv == "active")
+    environ.update(ansible_environment(settings, manifest))
     path = shutil.which(command, path=environ.get("PATH", os.defpath))
     if path is None:
         where = "there's no such executable file" if os.sep in command else "it isn't on PATH"
         raise Error(f"can't run {command}: {where}")
+    if venv is not None:
+        check_environment(venv, manifest, path)
     # exec replaces alai, so anything still buffered would be lost.
     sys.stdout.flush()
     sys.stderr.flush()

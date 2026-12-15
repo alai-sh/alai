@@ -105,7 +105,7 @@ class ArtifactCache:
             digest, size = self._fetcher.download(url, tarball, max_size=max_size)
         except FetchError as e:
             shutil.rmtree(work, ignore_errors=True)
-            raise ArtifactError(f"can't download {shown}: {e}") from e
+            raise ArtifactError(f"can't download {shown}: {e}", hint=e.hints) from e
         except BaseException:
             shutil.rmtree(work, ignore_errors=True)
             raise

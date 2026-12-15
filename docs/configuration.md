@@ -82,12 +82,14 @@ Config files, highest precedence first
   system   none, looked for /etc/xdg/alai/alai.toml, /etc/alai/alai.toml
 
 Settings
-  project.collections_dir  ~/project/collections  default
-  cache_dir                ~/.cache/alai          default
-  link_mode                clone                  ALAI_LINK_MODE
-                           hardlink               ~/project/alai.toml, overridden
-                           copy                   ~/.config/alai/alai.toml, overridden
-  offline                  false                  default
+  project.collections_dir  ~/project/collections     default
+  cache_dir                ~/.cache/alai             default
+  link_mode                clone                     ALAI_LINK_MODE
+                           hardlink                  ~/project/alai.toml, overridden
+                           copy                      ~/.config/alai/alai.toml, overridden
+  offline                  false                     default
+  python_index             https://pypi.org/simple/  default
+  project.python.venv      auto                      default
 
 Indexes, in resolution order
   staging   https://staging.example.com/        --index
@@ -130,7 +132,8 @@ file. The [`alai.toml` reference](alai-toml.md) lists each setting's flag and
 environment variable, and a flag is only accepted by the commands that use
 it. Only the project's `alai.toml` can set
 `project.collections_dir`, but its environment variable works for any run
-and its flag for any command that installs.
+and its flag for any command that installs. `project.python.venv` works
+the same way, and its flag is taken by `alai run`.
 
 ### Environment variables
 

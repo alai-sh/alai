@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import collections.abc as _c
 import os
 import shutil
 import subprocess
@@ -100,9 +101,10 @@ class TestRun:
 
         assert installed_names(project / "collections") == ["c.c", "my.work"]
         assert ran.argv == ["true"]
-        assert capsys.readouterr().err.splitlines()[-2:] == [
+        assert capsys.readouterr().err.splitlines()[-3:] == [
             "warning: Ansible can load collections alai.lock doesn't list here, from collections: my.work",
-            "warning: alai run --exact or alai sync removes them",
+            "hint: alai run --exact or alai sync will remove the collections alai.lock doesn't list",
+            "hint: to keep a collection, add it to the project with alai add",
         ]
 
     def test_warns_of_namespace_links(self, project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -218,3 +220,304 @@ def test_replaces_alai(project: Path) -> None:
     )
 
     assert (result.returncode, result.stdout) == (3, f"{project / 'collections'}\n")
+
+
+def make_venv(path: Path, python: str = "python3.13", lib: str | None = None) -> Path:
+    """A virtual environment's layout at ``path``, without an interpreter that runs: ``bin/python`` links to a file
+    named ``python``, as a venv's does to the Python it was made with, and the packages are under ``lib/<lib>``."""
+    (path / "bin").mkdir(parents=True)
+    _ = (path / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    interpreter = path.parent / "pythons" / path.name / python
+    interpreter.parent.mkdir(parents=True)
+    _ = interpreter.write_text("")
+    (path / "bin" / "python").symlink_to(interpreter)
+    (path / "lib" / (lib or python) / "site-packages").mkdir(parents=True)
+    return path
+
+
+def install_ansible_core(venv: Path, version: str, pythons: _c.Sequence[str] = ()) -> None:
+    """ansible-core's metadata as an installer leaves it, without its files."""
+    (site,) = (venv / "lib").glob("*/site-packages")
+    dist_info = site / f"ansible_core-{version}.dist-info"
+    dist_info.mkdir()
+    classifiers = "".join(f"Classifier: Programming Language :: Python :: {p}\n" for p in pythons)
+    _ = (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: ansible-core\nVersion: {version}\n{classifiers}\n"
+        + "Version: 0.0 in the description isn't a header\n"
+    )
+
+
+def ansible_command(venv: Path | None, tmp_path: Path) -> None:
+    """An ``ansible-playbook`` script in ``venv``'s ``bin/``, or with None, one on PATH outside any venv."""
+    directory = venv / "bin" if venv else tmp_path / "outside"
+    directory.mkdir(parents=True, exist_ok=True)
+    script = directory / "ansible-playbook"
+    _ = script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+
+
+class TestVenv:
+    @pytest.fixture(autouse=True)
+    def no_active_venv(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        monkeypatch.delenv("PYTHONHOME", raising=False)
+
+    def test_no_venv(self, project: Path) -> None:
+        write_project(project, [])
+
+        ran = run("--no-sync", "true")
+
+        assert ran.env["PATH"] == os.environ["PATH"]
+        assert "VIRTUAL_ENV" not in ran.env
+
+    def test_activates_dot_venv(self, project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+        monkeypatch.setenv("PYTHONHOME", "/elsewhere")
+        ansible_command(venv, project)
+
+        ran = run("--no-sync", "ansible-playbook")
+
+        assert ran.path == str(venv / "bin" / "ansible-playbook")
+        assert ran.env["PATH"] == f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        assert ran.env["VIRTUAL_ENV"] == str(venv)
+        assert "PYTHONHOME" not in ran.env
+
+    def test_found_from_a_subdirectory(self, project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+        (project / "playbooks").mkdir()
+        monkeypatch.chdir(project / "playbooks")
+
+        assert run("--no-sync", "true").env["VIRTUAL_ENV"] == str(venv)
+
+    def test_already_first_on_path(self, project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+        path = f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        monkeypatch.setenv("PATH", path)
+
+        assert run("--no-sync", "true").env["PATH"] == path
+
+    def test_none(self, project: Path) -> None:
+        write_project(project, [], extra='[project.python]\nvenv = "none"\n')
+        _ = make_venv(project / ".venv")
+
+        assert "VIRTUAL_ENV" not in run("--no-sync", "true").env
+
+    def test_path(self, project: Path, tmp_path: Path) -> None:
+        write_project(project, [], extra='[project.python]\nvenv = "../envs/one"\n')
+        venv = make_venv(tmp_path / "envs" / "one")
+
+        assert run("--no-sync", "true").env["VIRTUAL_ENV"] == str(venv)
+
+    def test_flag_beats_the_file(self, project: Path, tmp_path: Path) -> None:
+        write_project(project, [], extra='[project.python]\nvenv = "none"\n')
+        venv = make_venv(tmp_path / "flag-venv")
+
+        assert run("--no-sync", "--python-venv", str(venv), "true").env["VIRTUAL_ENV"] == str(venv)
+
+    def test_other_active_venv_ignored(
+        self, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+        monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "other"))
+
+        assert run("--no-sync", "true").env["VIRTUAL_ENV"] == str(venv)
+        assert capsys.readouterr().err.splitlines() == [
+            f"warning: VIRTUAL_ENV={tmp_path / 'other'} doesn't match the virtual environment alai selected at .venv",
+            "hint: use alai run --python-venv active to run in the shell's active environment instead of .venv",
+        ]
+
+    def test_same_active_venv_quiet(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+        monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+
+        _ = run("--no-sync", "true")
+
+        assert capsys.readouterr().err == ""
+
+    def test_active(self, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        write_project(project, [])
+        _ = make_venv(project / ".venv")
+        other = make_venv(tmp_path / "other")
+        monkeypatch.setenv("VIRTUAL_ENV", str(other))
+
+        assert run("--no-sync", "--python-venv", "active", "true").env["VIRTUAL_ENV"] == str(other)
+
+    def test_active_without_virtual_env(self, project: Path) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+
+        assert run("--no-sync", "--python-venv", "active", "true").env["VIRTUAL_ENV"] == str(venv)
+
+    @pytest.mark.parametrize(
+        ("setup", "message"),
+        [
+            pytest.param(
+                None, "the virtual environment missing (python_venv from --python-venv) doesn't exist", id="missing"
+            ),
+            pytest.param(
+                "no-cfg",
+                "missing (python_venv from --python-venv) isn't a virtual environment because it has no pyvenv.cfg",
+                id="no-cfg",
+            ),
+            pytest.param(
+                "no-python",
+                "the virtual environment missing (python_venv from --python-venv) can't run because its bin/python is "
+                + "missing or links to a Python that isn't there",
+                id="no-python",
+            ),
+        ],
+    )
+    def test_broken(self, project: Path, capsys: pytest.CaptureFixture[str], setup: str | None, message: str) -> None:
+        write_project(project, [])
+        if setup == "no-cfg":
+            (project / "missing").mkdir()
+        elif setup == "no-python":
+            venv = make_venv(project / "missing")
+            (venv.parent / "pythons" / "missing" / "python3.13").unlink()
+
+        assert main(["run", "--python-venv", "missing", "true"]) == EXIT_ERROR
+
+        assert lines(capsys.readouterr().err)[0] == f"error: {message}"
+        # Checked before syncing, so a broken venv fails without waiting for it.
+        assert not (project / "alai.lock").exists()
+
+    def test_dot_venv_without_pyvenv_cfg_skipped(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [])
+        (project / ".venv" / "bin").mkdir(parents=True)
+
+        assert "VIRTUAL_ENV" not in run("--no-sync", "true").env
+        assert capsys.readouterr().err == ""
+
+    def test_python_moved_warns(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv", "python3.14", lib="python3.13")
+
+        ran = run("--no-sync", "true")
+
+        # Still used, so a command that doesn't need the packages runs.
+        assert ran.env["VIRTUAL_ENV"] == str(venv)
+        assert capsys.readouterr().err.splitlines() == [
+            "warning: the virtual environment .venv has Python 3.14 in bin/python but its packages are for Python 3.13",
+            "hint: recreate .venv, for example with uv venv or python -m venv, then install its packages again",
+        ]
+
+    def test_no_site_packages_warns(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv")
+        shutil.rmtree(venv / "lib")
+
+        _ = run("--no-sync", "true")
+
+        assert "has Python 3.13 in bin/python but it has no site-packages\n" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("python", ["python3.14t", "pypy3.11"])
+    def test_named_for_its_version(self, project: Path, capsys: pytest.CaptureFixture[str], python: str) -> None:
+        """Only the version in the name is compared, so a free-threaded build or another implementation needs
+        nothing of its own."""
+        write_project(project, [])
+        venv = make_venv(project / ".venv", python)
+
+        assert run("--no-sync", "true").env["VIRTUAL_ENV"] == str(venv)
+        assert capsys.readouterr().err == ""
+
+    @pytest.mark.parametrize(
+        ("cfg", "lib"),
+        [
+            pytest.param("version = 3.13.1", "python3.13", id="venv"),
+            pytest.param("version_info = 3.13.1.final.0", "python3.13", id="virtualenv"),
+            pytest.param("version_info = 3.14.0", "python3.14t", id="free-threaded"),
+        ],
+    )
+    def test_copied_interpreter_uses_pyvenv_cfg(
+        self, project: Path, capsys: pytest.CaptureFixture[str], cfg: str, lib: str
+    ) -> None:
+        """A venv made with --copies has a bin/python that isn't named for its version, so pyvenv.cfg says it."""
+        write_project(project, [], extra='requires_ansible = ">=2.18"\n')
+        venv = make_venv(project / ".venv", "python", lib=lib)
+        (venv / "bin" / "python").unlink()
+        _ = (venv / "bin" / "python").write_text("")
+        _ = (venv / "pyvenv.cfg").write_text(f"home = /usr/bin\n{cfg}\n")
+        install_ansible_core(venv, "2.17.0")
+
+        assert run("--no-sync", "true").env["VIRTUAL_ENV"] == str(venv)
+        # Its packages were found, so ansible-core is checked.
+        assert "ansible-core 2.17.0 in .venv doesn't meet" in capsys.readouterr().err
+
+    def test_unknown_version_skips_the_checks(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [], extra='requires_ansible = ">=2.18"\n')
+        venv = make_venv(project / ".venv", "python", lib="python3.13")
+        install_ansible_core(venv, "2.17.0")
+
+        assert run("--no-sync", "true").env["VIRTUAL_ENV"] == str(venv)
+        assert capsys.readouterr().err == ""
+
+
+class TestEnvironmentChecks:
+    @pytest.fixture(autouse=True)
+    def no_active_venv(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+
+    def test_all_good(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [], extra='requires_ansible = ">=2.17"\n')
+        venv = make_venv(project / ".venv")
+        install_ansible_core(venv, "2.18.1", ["3.11", "3.12", "3.13"])
+        ansible_command(venv, project)
+
+        _ = run("--no-sync", "ansible-playbook")
+
+        assert capsys.readouterr().err == ""
+
+    def test_requires_ansible(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        _ = (project / "alai.toml").write_text('[project]\nrequires_ansible = ">=2.18"\n')
+        venv = make_venv(project / ".venv")
+        install_ansible_core(venv, "2.17.0")
+
+        _ = run("--no-sync", "true")
+
+        assert capsys.readouterr().err.splitlines() == [
+            "warning: ansible-core 2.17.0 in .venv doesn't meet the project's requires_ansible >=2.18 from "
+            + "project.requires_ansible"
+        ]
+
+    def test_unsupported_python(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [])
+        venv = make_venv(project / ".venv", "python3.15")
+        install_ansible_core(venv, "2.19.0", ["3.11", "3.12", "3.13"])
+
+        _ = run("--no-sync", "true")
+
+        assert capsys.readouterr().err.splitlines() == [
+            "warning: ansible-core 2.19.0 doesn't support Python 3.15 in .venv, only 3.11, 3.12, 3.13"
+        ]
+
+    def test_no_ansible_core(
+        self, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_project(project, [])
+        _ = make_venv(project / ".venv")
+        ansible_command(None, tmp_path)
+        monkeypatch.setenv("PATH", f"{tmp_path / 'outside'}{os.pathsep}{os.environ['PATH']}")
+
+        ran = run("--no-sync", "ansible-playbook")
+
+        assert ran.path == str(tmp_path / "outside" / "ansible-playbook")
+        assert capsys.readouterr().err.splitlines() == [
+            "warning: ansible-core isn't installed in the selected virtual environment .venv",
+            f"warning: the Ansible command {tmp_path / 'outside' / 'ansible-playbook'} comes from outside the "
+            + "virtual environment",
+        ]
+
+    def test_no_ansible_core_other_command_quiet(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        write_project(project, [])
+        _ = make_venv(project / ".venv")
+
+        _ = run("--no-sync", "true")
+
+        assert capsys.readouterr().err == ""

@@ -13,7 +13,7 @@ import collections.abc as _c
 import os
 import sys
 
-from ._common import env_bool
+from ._common import as_hints, env_bool
 
 verbosity = 0
 """-1 with ``-q``, else how many times ``-v`` was given (at most 2)."""
@@ -134,14 +134,24 @@ def status(message: str) -> None:
         _write(message)
 
 
-def error(message: str) -> None:
-    """A failure, shown even with ``-q``."""
-    _write(f"{styled('error', BOLD, RED)}{styled(':', BOLD)} {message}")
+def error(message: str, hint: str | _c.Sequence[str] | None = None) -> None:
+    """A failure, shown even with ``-q``, then a ``hint:`` line for each of ``hint`` after a blank line, as uv shows
+    an error's hints."""
+    hints = [f"{hint_label()} {h}" for h in as_hints(hint)]
+    _write("\n".join([f"{styled('error', BOLD, RED)}{styled(':', BOLD)} {message}", *([""] if hints else []), *hints]))
 
 
-def warn(message: str) -> None:
+def warn(message: str, hint: str | _c.Sequence[str] | None = None) -> None:
+    """A problem that doesn't stop the command, then a ``hint:`` line right after it for each of ``hint``. They're
+    written together, so nothing another thread writes lands between them."""
     if verbosity >= 0:
-        _write(f"{styled('warning', BOLD, YELLOW)}{styled(':', BOLD)} {styled(message, BOLD)}")
+        hints = [f"{hint_label()} {h}" for h in as_hints(hint)]
+        _write("\n".join([f"{styled('warning', BOLD, YELLOW)}{styled(':', BOLD)} {styled(message, BOLD)}", *hints]))
+
+
+def hint_label() -> str:
+    """``hint:``, with ``hint`` in bold cyan as uv colours it."""
+    return f"{styled('hint', BOLD, CYAN)}{styled(':', BOLD)}"
 
 
 def summary(verb: str, count: int, seconds: float, *, dim: bool = False) -> None:

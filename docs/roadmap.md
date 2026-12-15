@@ -37,7 +37,9 @@ others are just simple placeholders until I get to them.
   [pylock.toml](https://packaging.python.org/en/latest/specifications/pylock-toml/) lock
   file or some other mechanism. A lot of moving parts here but would enable alai to
   orchestrate the whole environment and take into account the actual Ansible version
-  when downloading dependencies.
+  when downloading dependencies. `alai run`
+  [runs commands in the project's virtual environment](running-ansible.md#running-in-a-virtual-environment),
+  and syncing that environment through a tool like `uv` is what's left.
 - **Include Python/Bin deps in index** ([#69](https://github.com/alai-sh/alai/issues/69)):
   Collections do have a way to specify their Python and system dependencies in the
   collection itself. We could include this data in the index to make it easier to

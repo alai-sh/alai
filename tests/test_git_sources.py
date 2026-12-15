@@ -764,3 +764,20 @@ class TestHint:
 
     def test_other(self) -> None:
         assert _hint("fatal: repository not found", "https://example.com/o/r") is None
+
+    def test_on_the_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The hint is the error's, apart from git's own message, so the CLI shows it on a hint: line."""
+        fake = tmp_path / "bin" / "git"
+        fake.parent.mkdir()
+        _ = fake.write_text(
+            "#!/bin/sh\necho 'fatal: could not read Username: terminal prompts disabled' >&2\nexit 128\n"
+        )
+        fake.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+
+        with pytest.raises(_git.GitError) as e:
+            _ = _git._git(["ls-remote", "https://example.com/o/r"], url="https://example.com/o/r")
+
+        assert str(e.value) == "git ls-remote failed: fatal: could not read Username: terminal prompts disabled"
+        assert len(e.value.hints) == 1
+        assert "set up a git credential helper" in e.value.hints[0]

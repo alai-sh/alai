@@ -92,7 +92,7 @@ def load_builtin(settings: Settings, fetcher: Fetcher, task: Task) -> list[Plugi
         except Error as e:
             cached = _newest_cached(os.path.join(root, project.name))
             if cached is None:
-                warn(f"{project.collection} isn't searchable: {e}")
+                warn(f"{project.collection} isn't searchable: {e}", hint=e.hints)
                 task.advance()
                 continue
             version, data = cached
@@ -150,7 +150,7 @@ def locate_builtin(
             found = _newest_source(os.path.join(root, project.name))
             if found is None:
                 raise
-            warn(f"{e}, so using {project.name} {found[0]} from the cache")
+            warn(f"{e}, so using {project.name} {found[0]} from the cache", hint=e.hints)
             return *found, "cached"
     found = _newest_source(os.path.join(root, project.name))
     return (*found, "cached") if found is not None else None

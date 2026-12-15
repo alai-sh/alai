@@ -96,17 +96,22 @@ def _map_module_sources(value: str, links: _c.Sequence[tuple[str, str]]) -> str 
     return json.dumps(config) if changed else None
 
 
-def warn_unlisted(settings: Settings, wanted: _c.Iterable[str], hint: str) -> None:
+def warn_unlisted(settings: Settings, wanted: _c.Iterable[str], removed_by: str) -> None:
     """Warn of what Ansible can load from the collections directory that isn't in ``wanted``: collections installed
-    there, and namespaces that are links to somewhere else, which alai never looks into. ``hint`` says what removes
-    them."""
+    there, and namespaces that are links to somewhere else, which alai never looks into. ``removed_by`` is the
+    command that removes them, such as ``alai sync``."""
     names = set(wanted)
     cdir = settings.collections_dir
     extra = [name for name in sorted(installed(cdir)) if name not in names]
     extra += [f"{namespace}.* (a link)" for namespace in sorted(namespace_links(cdir))]
     if extra:
-        warn(f"Ansible can load collections alai.lock doesn't list here, from {shown_path(cdir)}: {', '.join(extra)}")
-        warn(hint)
+        warn(
+            f"Ansible can load collections alai.lock doesn't list here, from {shown_path(cdir)}: {', '.join(extra)}",
+            hint=[
+                f"{removed_by} will remove the collections alai.lock doesn't list",
+                "to keep a collection, add it to the project with alai add",
+            ],
+        )
 
 
 def render(variables: _c.Mapping[str, str], output_format: str) -> str:

@@ -97,7 +97,7 @@ def verbose_count(args: argparse.Namespace) -> int:
 
 
 def add_settings_args(parser: argparse.ArgumentParser, *groups: str) -> None:
-    """The settings' options for a command: those in ``groups`` (``resolve``, ``install``) or named there (such as
+    """The settings' options for a command: those in ``groups`` (``resolve``, ``install``, ``run``) or named there (such as
     ``collections_dir``), or every one with none.
 
     A command only takes the flags it uses, so one it doesn't is an argparse error rather than silently ignored.
