@@ -90,7 +90,8 @@ class TestEnv:
 
         assert capsys.readouterr().err.splitlines() == [
             "warning: Ansible can load collections alai.lock doesn't list here, from collections: my.work",
-            "warning: alai sync removes them",
+            "hint: alai sync will remove the collections alai.lock doesn't list",
+            "hint: to keep a collection, add it to the project with alai add",
         ]
 
     def test_needs_a_project(self, project: Path, capsys: pytest.CaptureFixture[str]) -> None:

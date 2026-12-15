@@ -7,9 +7,11 @@ description: Describes alai.toml and the settings and configuration it can conta
 `alai.toml` marks a project, declares what it needs, and holds alai's
 settings. The file is TOML, and lives at the
 [project root](projects.md#finding-the-project-root) or is used as a user or
-system config file. [Configuration](configuration.md) covers where each
-config file is found and how its settings combine with flags and environment
-variables.
+system config file. It is also possible to store the same configuration inside
+a `pyproject.toml` as documented by [pyproject.toml](#in-pyprojecttoml).
+
+[Configuration](configuration.md) covers where each config file is found and
+how its settings combine with flags and environment variables.
 
 What a file can hold depends on whether it's the project's own `alai.toml`
 or a config file:
@@ -56,6 +58,9 @@ collections = [
 
 [project.groups.test]
 collections = ["ansible.posix", "community.crypto"]
+
+[project.python]
+venv = "auto"
 
 [project.overrides]
 "ansible.netcommon" = ">=6"
@@ -262,15 +267,16 @@ invalid.
 | Key | Type | |
 |---|---|---|
 | [`project.collections_dir`](#projectcollections_dir) | string | Where collections are installed, as a [path](configuration.md#paths) |
+| [`project.python.venv`](#projectpythonvenv) | string | The Python virtual environment `alai run` runs commands in |
 | [`project.requires_ansible`](#projectrequires_ansible) | string | The ansible-core versions the project targets |
 | [`project.collections`](#projectcollections) | array of strings | The collections the project needs, as [requirements](#requirements) |
 | [`[project.groups.<name>]`](#projectgroupsname) | table | Collections only some workflows need, one table per group |
 | [`[project.overrides]`](#projectoverrides) | table | Fixes for wrong metadata in the collections you depend on |
 | [`[project.sources]`](#projectsources) | table | Where particular collections come from |
 
-Only `collections_dir` has a CLI flag and an environment variable. The
-remaining options describe only what the project needs, so they can only be
-defined in that project's `alai.toml`.
+Only `collections_dir` and `python.venv` have a CLI flag and an environment
+variable. The remaining options describe only what the project needs, so
+they can only be defined in that project's `alai.toml`.
 [Managing collections](managing-collections.md) covers how a project declares
 the collections it needs.
 
@@ -293,6 +299,44 @@ shows an example layout.
 A relative value in `alai.toml` is relative to the directory holding the
 file. A relative value from the flag or environment variable is relative to
 the current directory.
+
+### `project.python.venv`
+
+- **Type:** string, `auto`, `active`, `none` or a [path](configuration.md#paths)
+- **Default:** `auto`
+- **Flag:** `--python-venv <dir>`
+- **Environment variable:** `ALAI_PYTHON_VENV`
+
+When a project has a Python virtual environment, `alai run` activates it
+before running the command. It is designed to be used with a virtual
+environment where Ansible is installed to so it can be used in conjunction
+with another look, like `uv`, to manage the Python dependencies. The
+environment's `ansible-playbook` and other commands are then found before any
+on `PATH`.
+[Running in a virtual environment](running-ansible.md#running-in-a-virtual-environment)
+covers what it does to activate the environment the checks `alai run` makes.
+
+This option can be set to one of the following values:
+
+- `auto` (default): use `.venv` in the project root when it exists, otherwise
+  it will use the existing environment if set.
+- `active`: use the virtual environment `VIRTUAL_ENV` value, which is the
+  one activated in the shell. When `VIRTUAL_ENV` isn't set. `active` favors
+  the environment activated in the shell over a `.venv` in the project, and
+  behaves as `auto` when no environment is active.
+- `none`: never activate a virtual environment, the current environment is
+  left as is.
+- A path to the virtual environment's directory. To name a directory called
+  `auto`, `active` or `none`, write it as `./auto`, `./active` or `./none`.
+
+A relative path is relative to the directory holding th file. A relative
+path from the flag or environment variable is relative to the current
+directory.
+
+```toml
+[project.python]
+venv = "../venvs/ansible-2.19"
+```
 
 ### `project.requires_ansible`
 

@@ -130,9 +130,9 @@ def resolve(
     except _native.NoSolution as e:
         explanation = "\n".join(f"  {line}" if line else "" for line in str(e).splitlines())
         # A version left out of an index file may be why there's none, so say so, as a warning would have.
-        hints = "".join(f"\nhint: {note}" for note in table.file_notes(why=True))
-        message = f"no solution found when resolving collections:\n{explanation}"
-        raise ResolutionError(message + (f"\n{hints}" if hints else "")) from e
+        raise ResolutionError(
+            f"no solution found when resolving collections:\n{explanation}", hint=table.file_notes(why=True)
+        ) from e
     chosen = table.chosen(picked)
 
     collections: list[LockedCollection] = []

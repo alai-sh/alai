@@ -308,6 +308,7 @@ $ alai config show [OPTIONS] [key]
 | `--collections-dir DIR` | Install collections under DIR/ansible_collections |
 | `--link-mode {auto,clone,hardlink,copy,symlink}` | How files get from the cache into the collections directory |
 | `--offline`, `--no-offline` | Use only what's cached, without connecting to any index |
+| `--python-venv DIR` | The virtual environment to run the command in: auto, active, none, or its DIR |
 | `--index NAME=URL` | An index to resolve from, before those in config files (can be repeated) |
 | `--default-index [NAME=]URL` | Replace the default index |
 
@@ -456,7 +457,7 @@ Also takes the [global options](#global-options).
 
 ## alai run
 
-Lock and install what alai.lock lists as alai sync does, then run COMMAND with Ansible loading collections from the project's collections directory and nowhere else. Collections there that alai.lock doesn't list are kept with a warning. `--inexact` keeps them without the warning, and `--exact` removes them. Everything after COMMAND is passed to it.
+Lock and install what alai.lock lists as alai sync does, then run COMMAND with Ansible loading collections from the project's collections directory and nowhere else. Collections there that alai.lock doesn't list are kept with a warning. `--inexact` keeps them without the warning, and `--exact` removes them. COMMAND runs in the project's .venv when there is one, or the virtual environment `--python-venv` sets. Everything after COMMAND is passed to it.
 
 [Running an Ansible module from a collection just added](casts/run.cast){ .cli-cast }
 
@@ -508,6 +509,7 @@ $ alai run [OPTIONS] COMMAND ...
 | `--collections-dir DIR` | Install collections under DIR/ansible_collections |
 | `--link-mode {auto,clone,hardlink,copy,symlink}` | How files get from the cache into the collections directory |
 | `--offline`, `--no-offline` | Use only what's cached, without connecting to any index |
+| `--python-venv DIR` | The virtual environment to run the command in: auto, active, none, or its DIR |
 | `--index NAME=URL` | An index to resolve from, before those in config files (can be repeated) |
 | `--default-index [NAME=]URL` | Replace the default index |
 

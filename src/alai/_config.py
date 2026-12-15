@@ -38,6 +38,10 @@ DEFAULT_PYTHON_INDEX = "https://pypi.org/simple/"
 """Where ``alai find`` reads ansible-core and ansible-rulebook from: a Python simple index."""
 MANIFEST_PROJECT_KEYS = ("collections", "requires_ansible", "groups", "overrides", "sources")
 """Keys of ``[project]`` that are the manifest, read by ``_manifest``; the rest of ``[project]`` are settings."""
+PROJECT_SETTING_TABLES = ("python",)
+"""Tables in ``[project]`` that hold settings, such as ``[project.python]``'s ``venv``, read as ``project.python.venv``."""
+VENV_KEYWORDS = ("auto", "active", "none")
+"""What ``python_venv`` takes besides a path; ``./auto`` names a directory called ``auto``."""
 
 _INDEX_URL_SCHEMES = ("http://", "https://", "file://")
 
@@ -170,6 +174,7 @@ class Settings(Record):
         "overridden",
         "project",
         "python_index",
+        "python_venv",
         "searched",
         "sources",
     )
@@ -185,6 +190,7 @@ class Settings(Record):
         indexes: tuple[Index, ...],
         offline: bool = False,
         python_index: str = DEFAULT_PYTHON_INDEX,
+        python_venv: str = "auto",
         searched: tuple[ConfigFile, ...] = (),
         no_config: bool = False,
         manifest: RawManifest | None = None,
@@ -215,6 +221,8 @@ class Settings(Record):
         """Read only what's cached, never the network."""
         self.python_index = python_index
         """The Python simple index ``alai find`` reads ansible-core and ansible-rulebook from, ending in ``/``."""
+        self.python_venv = python_venv
+        """The virtual environment ``alai run`` activates: one of ``VENV_KEYWORDS``, or an absolute path."""
 
     @property
     def cache_dir(self) -> str:
@@ -343,7 +351,7 @@ class SettingDefinition(Record):
             boolean: The setting is true or false. ``flag`` comes with a ``--no-`` form, so the command line can
                 override a file or environment variable either way.
             group: Which commands take the flag: ``resolve`` for those that read indexes, ``install`` for those that
-                install collections. A command asks for the groups it uses, so a flag it doesn't use is an argparse
+                install collections, ``run`` for ``alai run``. A command asks for the groups it uses, so a flag it doesn't use is an argparse
                 error. Every setting but a ``global_flag`` one has a group.
         """
         self.name = name
@@ -424,6 +432,7 @@ def load_settings(
     link_mode = merged.values.get("link_mode")
     offline = merged.values.get("offline")
     python_index = merged.values.get("python_index")
+    python_venv = merged.values.get("python_venv")
     indexes = [i for i in merged.lists.get("indexes", ()) if isinstance(i, Index)]
     sources = {s.target: merged.sources.get(s.target, "default") for s in SETTINGS if not s.many}
     if not isinstance(cache_dir, str):
@@ -446,6 +455,7 @@ def load_settings(
         indexes=_resolve_indexes(indexes),
         offline=offline if isinstance(offline, bool) else False,
         python_index=python_index if isinstance(python_index, str) else DEFAULT_PYTHON_INDEX,
+        python_venv=python_venv if isinstance(python_venv, str) else "auto",
     )
 
 
@@ -574,7 +584,7 @@ def no_project(project: Project, why: str) -> ConfigError:
             hint = f"{directory} has a galaxy.yml. To make it a collection project, create an empty alai.toml there"
         else:
             hint = f"{directory} has an ansible.cfg. If it's the project's root, create an empty alai.toml there"
-    return ConfigError(f"{message}\n\nhint: {hint}")
+    return ConfigError(message, hint=hint)
 
 
 def user_config_paths(environ: _c.Mapping[str, str]) -> list[str]:
@@ -630,7 +640,17 @@ def _file_layer(table: _c.Mapping[str, object], path: str, label: str, level: Le
         # Also checks [project] is a table.
         layer.manifest = raw_manifest(table, path)
         project = as_table(values.pop("project", None)) or {}
-        values.update((f"project.{key}", value) for key, value in project.items() if key not in MANIFEST_PROJECT_KEYS)
+        for key, value in project.items():
+            if key in MANIFEST_PROJECT_KEYS:
+                continue
+            name = f"project.{key}"
+            if key not in PROJECT_SETTING_TABLES:
+                values[name] = value
+                continue
+            settings = as_table(value)
+            if settings is None:
+                raise ConfigError(f"{path}: '{name}' must be a table ([{name}])")
+            values.update((f"{name}.{inner}", inner_value) for inner, inner_value in settings.items())
 
     for key, value in values.items():
         setting = FILE_SETTINGS.get(key)
@@ -887,6 +907,10 @@ def _collections_dir(value: str, source: _Source) -> str:
     return os.path.dirname(path) if os.path.basename(path) == "ansible_collections" else path
 
 
+def _python_venv(value: str, source: _Source) -> str:
+    return value if value in VENV_KEYWORDS else _resolve_path(value, source)
+
+
 def _resolve_path(value: str, source: _Source) -> str:
     if value == "~" or value.startswith("~/"):
         if source.home is None:
@@ -980,6 +1004,16 @@ SETTINGS = (
         help="the Python package index alai find reads ansible-core and ansible-rulebook from",
         parse=_python_index,
         group="resolve",
+    ),
+    SettingDefinition(
+        "python_venv",
+        key="project.python.venv",
+        flag="--python-venv",
+        env="ALAI_PYTHON_VENV",
+        metavar="DIR",
+        help="the virtual environment to run the command in: auto, active, none, or its DIR",
+        parse=_python_venv,
+        group="run",
     ),
     SettingDefinition(
         "index",

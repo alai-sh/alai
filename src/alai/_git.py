@@ -358,10 +358,7 @@ def _git(args: list[str], *, cwd: str | None = None, network: bool = False, url:
         raise GitError(f"can't run git: {e.strerror or e}") from e
     if done.returncode != 0:
         said = done.stderr.strip() or f"exit status {done.returncode}"
-        message = f"git {args[0]} failed: {said}"
-        if hint := _hint(said, url):
-            message += f"\n\nhint: {hint}"
-        raise GitError(message)
+        raise GitError(f"git {args[0]} failed: {said}", hint=_hint(said, url))
     return done.stdout
 
 

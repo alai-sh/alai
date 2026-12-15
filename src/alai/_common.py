@@ -40,7 +40,19 @@ SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
 class Error(Exception):
-    """A failure to report to the user as ``error: <message>``, without a traceback."""
+    """A failure to report to the user as ``error: <message>``, without a traceback, then a ``hint: `` line for each
+    of ``hint``, which says what to do about it."""
+
+    def __init__(self, message: str, *, hint: str | _c.Sequence[str] | None = None) -> None:
+        super().__init__(message)
+        self.hints = as_hints(hint)
+
+
+def as_hints(hint: str | _c.Sequence[str] | None) -> tuple[str, ...]:
+    """``hint`` as the hints it holds: one string, several, or none."""
+    if hint is None:
+        return ()
+    return (hint,) if isinstance(hint, str) else tuple(hint)
 
 
 EXIT_ERROR = 2

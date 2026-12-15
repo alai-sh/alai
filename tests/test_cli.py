@@ -69,6 +69,7 @@ def test_config_show_defaults(capsys: pytest.CaptureFixture[str]) -> None:
         "  link_mode                auto                      default\n"
         "  offline                  false                     default\n"
         "  python_index             https://pypi.org/simple/  default\n"
+        "  project.python.venv      auto                      default\n"
         "\n"
         "Indexes, in resolution order\n"
         "  alai  https://index.alai.sh/  built-in, default index\n"

@@ -56,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
         if missing:
             warn(f"{count_collections(missing)} from {shown_path(path)} not installed; run alai sync")
         own = [lock.root.name] if lock.root is not None else []
-        warn_unlisted(settings, [*(c.name for c in lock.collections), *own], "alai sync removes them")
+        warn_unlisted(settings, [*(c.name for c in lock.collections), *own], "alai sync")
 
     environ = ansible_environment(settings, manifest)
     # fish's syntax when SHELL is fish, as uv venv chooses its activation hint, else POSIX shell's.

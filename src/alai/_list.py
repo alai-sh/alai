@@ -17,7 +17,7 @@ from ._common import ConfigError, Record, home_path
 from ._config import Settings
 from ._install import Installed, installed, namespace_links
 from ._lock import IndexSource, Lock, LockedCollection, LockedRoot, lock_path, read_lock, record_source
-from ._output import BLUE, BOLD, CYAN, DIM, GREEN, RED, YELLOW, Piece, Renderer, status, styled
+from ._output import BLUE, BOLD, CYAN, DIM, GREEN, RED, YELLOW, Piece, Renderer, hint_label, status, styled
 
 LOCKED = "locked"
 """Installed as ``alai.lock`` has it."""
@@ -93,7 +93,8 @@ def list_collections(settings: Settings, *, output_format: str = "text") -> None
     _Renderer(compared=lock is not None).listing(rows)
     if any(r.status not in (None, LOCKED) for r in rows):
         status(
-            styled("hint: ", DIM)
+            hint_label()
+            + " "
             + styled("alai sync", BOLD)
             + styled(" installs what alai.lock lists and removes the rest", DIM)
         )

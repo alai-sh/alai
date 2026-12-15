@@ -199,9 +199,9 @@ class Fetcher:
     def _http(self, url: str) -> _native.HttpClient:
         if self._client is None:
             raise FetchError(
-                f"{url}: TLS error: {self._client_error}\n\n"
-                + "hint: install the system's CA certificates (the ca-certificates package), or name a bundle to "
-                + "trust with SSL_CERT_FILE"
+                f"{url}: TLS error: {self._client_error}",
+                hint="install the system's CA certificates (the ca-certificates package), or name a bundle to trust "
+                + "with SSL_CERT_FILE",
             )
         return self._client
 

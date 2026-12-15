@@ -53,7 +53,7 @@ def main(argv: _c.Sequence[str] | None = None) -> int:
         sys.stdout.flush()
         return code
     except Error as e:
-        _output.error(str(e))
+        _output.error(str(e), e.hints)
         return EXIT_ERROR
     except BrokenPipeError:
         # The reader, such as head, closed the pipe: not an error, as uv treats it. Python flushes stdout again at exit,

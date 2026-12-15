@@ -20,8 +20,10 @@ runs an ad hoc `ansible` command with a module from that collection:
 
 `alai run` first syncs the project as [`alai sync`](cli.md#alai-sync) does.
 It then runs the command with environment variables that make Ansible find
-only the project's collections. The command's output, signals and exit code
-are passed through unchanged, so it behaves as if it was run directly.
+only the project's collections. When the project has a `.venv`, the command
+runs in that [virtual environment](#running-in-a-virtual-environment). The
+command's output, signals and exit code are passed through unchanged, so it
+behaves as if it was run directly.
 
 `alai env` doesn't sync the project, and prints the environment variables
 Ansible needs to see the project's collections without running a command.
@@ -34,9 +36,10 @@ $ ansible-doc community.general.ufw
 
 ## Which collections Ansible sees
 
-alai doesn't install or choose Ansible, so Ansible must already be on the
-`PATH`. How Ansible is installed is up to you, whether through the system
-packages, `pip` in a virtual environment, `pipx`, `uv` or something else.
+alai doesn't install Ansible, so Ansible must already be on the `PATH` or
+in the project's [virtual environment](#running-in-a-virtual-environment).
+How Ansible is installed is up to you, whether through the system packages,
+`pip` in a virtual environment, `pipx`, `uv` or something else.
 
 Currently `alai run` sets the following two environment variables:
 
@@ -58,8 +61,9 @@ playbook, and no setting turns that off. alai's default `collections_dir` is
 that same directory, so keeping the default means Ansible sees only one set
 of collections.
 
-alai doesn't check the running Ansible version against the project's
-`requires_ansible`, and leaves that check to Ansible. Ansible's
+Outside a virtual environment, alai doesn't check the running Ansible
+version against the project's `requires_ansible`, and leaves that check to
+Ansible. Ansible's
 [COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH](https://docs.ansible.com/projects/ansible/latest/reference_appendices/config.html#collections-on-ansible-version-mismatch)
 option sets what happens when a collection's `requires_ansible` doesn't
 match the running Ansible. The option can be `warning`, which is the
@@ -78,6 +82,102 @@ $ ANSIBLE_COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH=error \
     alai run ansible-playbook ...
 ```
 
+## Running in a virtual environment
+
+When a project has a Python virtual environment, `alai run` activates the
+environment before running the command, so there's no need to run
+`uv run alai run ...` or to activate the environment in the shell first.
+alai activates the environment and performs some
+[checks](#checking-the-ansible-in-it). By default `alai run` uses `.venv` in
+the project root, which is where `uv` and many other tools create it by
+default:
+
+```console
+$ uv add ansible-core
+$ alai run ansible-playbook site.yml
+```
+
+The [`project.python.venv`](alai-toml.md#projectpythonvenv) setting chooses
+another virtual environment, or turns activation off with `none`. The
+setting can also be given with `--python-venv` or `ALAI_PYTHON_VENV`. A
+project without a `.venv` runs the command from `PATH`, as it would without
+alai.
+
+While `alai run` activates the virtual environment when running the command,
+`alai env` only deals with the alai and playbook/collection configuration. It
+is expected that an editor already knows how to manage and deal with the
+virtual environment rather than requiring `alai env` to also manage that in its
+exported environment details.
+
+When another virtual environment is active in the shell, `alai run` still
+favours the project's `.venv` by default. It will warn if the `VIRTUAL_ENV`
+set differs from `.venv` but can be overriden by setting
+`--python-venv active`:
+
+```console
+$ source ~/venvs/ansible/bin/activate
+$ alai run ansible --version
+warning: VIRTUAL_ENV=/home/user/venvs/ansible doesn't match the virtual environment alai selected at .venv
+hint: use alai run --python-venv active to run in the shell's active environment instead of .venv
+```
+
+### A broken virtual environment
+
+A virtual environment can stop working after it's created, for example when
+the Python it was made with is removed or upgraded. Its `bin/python` then
+either goes missing or runs a newer Python that can't see the installed
+packages. `alai run` checks the environment before syncing.
+
+When `bin/python` is missing, nothing in the environment can run, so
+`alai run` fails with an error rather than running the command from outside
+the environment:
+
+```console
+$ alai run ansible-playbook site.yml
+error: the virtual environment .venv can't run because its bin/python is missing or links to a Python that isn't there
+
+hint: recreate .venv, for example with uv venv or python -m venv, then install its packages again
+```
+
+When `bin/python` is a different Python from the one the packages were
+installed for, `alai run` warns and still runs the command in the
+environment. A command that doesn't need the packages still works, and an
+Ansible command fails after the warning explains why:
+
+```console
+$ alai run ansible-playbook site.yml
+warning: the virtual environment .venv has Python 3.14 in bin/python but its packages are for Python 3.13
+hint: recreate .venv, for example with uv venv or python -m venv, then install its packages again
+```
+
+alai never deletes or recreates a virtual environment, as it doesn't own
+it. A `.venv` without a `pyvenv.cfg` isn't a virtual environment, so
+`alai run` doesn't activate it. A path given in `project.python.venv`,
+`--python-venv` or `VIRTUAL_ENV` that doesn't exist or has no `pyvenv.cfg`
+is an error.
+
+### Checking the Ansible in it
+
+`alai run` reads the ansible-core installed in the virtual environment and
+warns, without failing, when it doesn't fit the project:
+
+- The installed ansible-core doesn't meet the project's
+  [`requires_ansible`](alai-toml.md#projectrequires_ansible), or the
+  `requires_ansible` in a collection project's `meta/runtime.yml`.
+- The environment's Python isn't one the installed ansible-core lists as
+  supported. ansible-core only sets a lowest Python version, so an
+  installer can pick a Python that is too new for it.
+- The environment has no ansible-core, so an `ansible` command would run
+  from outside the environment. The warning names the path that runs.
+
+```console
+$ alai run ansible-playbook site.yml
+warning: ansible-core 2.19.0 doesn't support Python 3.15 in .venv, only 3.11, 3.12, 3.13
+```
+
+The checks only read files in the virtual environment, so they need no
+network access.
+
 ## Collections the lock doesn't list
 
 Unlike `alai sync`, `alai run` keeps collections in the collections
@@ -88,7 +188,8 @@ collections and still lets Ansible use them:
 ```console
 $ alai run ansible-playbook site.yml
 warning: Ansible can load collections alai.lock doesn't list here, from collections: my.work
-warning: alai run --exact or alai sync removes them
+hint: alai run --exact or alai sync will remove the collections alai.lock doesn't list
+hint: to keep a collection, add it to the project with alai add
 ```
 
 To remove those collections as `alai sync` would, run with `--exact`. To
@@ -106,6 +207,7 @@ cache and collections directory settings.
 | `--no-sync` | Run without locking or installing anything. Can't be used with `--locked` or `--frozen` |
 | `--exact` | Remove installed collections `alai.lock` doesn't list before running, rather than warn of them |
 | `--inexact` | Keep installed collections `alai.lock` doesn't list without warning of them. Can't be used with `--exact` |
+| `--python-venv <dir>` | The [virtual environment](#running-in-a-virtual-environment) to run the command in, as `auto`, `active`, `none` or its directory |
 
 `alai run` needs an `alai.toml`, as without a project there's no collections
 directory to point Ansible at.
