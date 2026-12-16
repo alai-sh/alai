@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - A project can keep alai's configuration in a `[tool.alai]` table in its
@@ -24,5 +26,6 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The first release.
 
-[Unreleased]: https://github.com/alai-sh/alai/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/alai-sh/alai/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/alai-sh/alai/releases/tag/v0.2.0
 [0.1.0]: https://github.com/alai-sh/alai/releases/tag/v0.1.0
