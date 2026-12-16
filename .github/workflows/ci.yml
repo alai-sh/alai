@@ -7,7 +7,7 @@ on:
     tags:
       # A version tag also drafts its GitHub release, with the sdist and wheels; publishing that draft publishes to PyPI
       # (publish.yml). Tag the release with the PEP 440 version alai reports, as the build checks they match.
-      #   TAG="v$(uv run alai --version | cut -d ' ' -f 2)" && git tag -a "$TAG" -m "$TAG" && git push origin "$TAG"
+      #   sh -c 'TAG="v$(uv run alai --version | cut -d " " -f 2)" && git tag -a "$TAG" -m "$TAG" && git push origin "$TAG"'
       - 'v*'
 
   pull_request:
